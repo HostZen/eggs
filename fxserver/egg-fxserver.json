@@ -53,8 +53,8 @@
   "features": [
     "fivem_license",
     "fivem_missing_resource",
-    "fivem_game_build",
-    "fivem_txadmin_pin"
+    "fivem_txadmin_pin",
+    "fivem_onesync_line"
   ],
   "docker_images": {
     "FXServer": "ghcr.io/hostzen/yolks:fxserver"
