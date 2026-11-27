@@ -66,7 +66,7 @@
     {
       "name": "Use txAdmin",
       "name_translations": {},
-      "description": "txAdmin is FiveM's web panel for running and managing your server. Turn it off to run server.cfg directly.",
+      "description": "txAdmin is FiveM's web panel for running your server, with its own setup, admins and settings. Without it, the server runs straight from server.cfg.",
       "description_translations": {},
       "order": 2,
       "env_variable": "TXADMIN_ENABLE",
