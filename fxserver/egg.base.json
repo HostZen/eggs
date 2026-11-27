@@ -22,27 +22,6 @@
             "update_existing": true,
             "if_value": null,
             "replace_with": "endpoint_add_udp \"0.0.0.0:{{server.build.default.port}}\""
-          },
-          {
-            "match": "sv_hostname",
-            "insert_new": false,
-            "update_existing": true,
-            "if_value": null,
-            "replace_with": "sv_hostname \"{{server.build.env.SERVER_HOSTNAME}}\""
-          },
-          {
-            "match": "sv_maxclients",
-            "insert_new": false,
-            "update_existing": true,
-            "if_value": null,
-            "replace_with": "sv_maxclients {{server.build.env.MAX_PLAYERS}}"
-          },
-          {
-            "match": "set sv_licenseKey",
-            "insert_new": false,
-            "update_existing": true,
-            "if_value": null,
-            "replace_with": "set sv_licenseKey {{server.build.env.FIVEM_LICENSE}}"
           }
         ]
       }
@@ -71,7 +50,12 @@
   },
   "force_outgoing_ip": false,
   "separate_port": false,
-  "features": [],
+  "features": [
+    "fivem_license",
+    "fivem_missing_resource",
+    "fivem_game_build",
+    "fivem_txadmin_pin"
+  ],
   "docker_images": {
     "FXServer": "ghcr.io/hostzen/yolks:fxserver"
   },
@@ -79,23 +63,6 @@
     "alpine/"
   ],
   "variables": [
-    {
-      "name": "Cfx.re license key",
-      "name_translations": {},
-      "description": "Your server's key from portal.cfx.re. With txAdmin on, it fills in txAdmin's setup for you.",
-      "description_translations": {},
-      "order": 3,
-      "env_variable": "FIVEM_LICENSE",
-      "default_value": "",
-      "user_viewable": true,
-      "user_editable": true,
-      "secret": true,
-      "rules": [
-        "nullable",
-        "string",
-        "max:64"
-      ]
-    },
     {
       "name": "Use txAdmin",
       "name_translations": {},
@@ -113,59 +80,6 @@
       ]
     },
     {
-      "name": "Server name",
-      "name_translations": {},
-      "description": "Shown in the FiveM server list.",
-      "description_translations": {},
-      "order": 5,
-      "env_variable": "SERVER_HOSTNAME",
-      "default_value": "My FXServer",
-      "user_viewable": true,
-      "user_editable": true,
-      "secret": false,
-      "rules": [
-        "required",
-        "string",
-        "max:128",
-        "exclude_if:TXADMIN_ENABLE,1"
-      ]
-    },
-    {
-      "name": "Steam Web API key",
-      "name_translations": {},
-      "description": "Only needed if your scripts use Steam. Get one at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey).",
-      "description_translations": {},
-      "order": 6,
-      "env_variable": "STEAM_WEBAPIKEY",
-      "default_value": "",
-      "user_viewable": true,
-      "user_editable": true,
-      "secret": true,
-      "rules": [
-        "nullable",
-        "string",
-        "max:64",
-        "exclude_if:TXADMIN_ENABLE,1"
-      ]
-    },
-    {
-      "name": "Player slots",
-      "name_translations": {},
-      "description": "How many players can join at once.",
-      "description_translations": {},
-      "order": 4,
-      "env_variable": "MAX_PLAYERS",
-      "default_value": "48",
-      "user_viewable": true,
-      "user_editable": true,
-      "secret": false,
-      "rules": [
-        "required",
-        "integer",
-        "between:1,2048"
-      ]
-    },
-    {
       "name": "FXServer version",
       "name_translations": {},
       "description": "Change it on the Artifacts page, which reinstalls the server for you.",
@@ -180,6 +94,24 @@
         "required",
         "string",
         "max:50"
+      ]
+    },
+    {
+      "name": "OneSync",
+      "order": 3,
+      "description": "Syncs the game world on the server. Most frameworks (QBCore, ESX, Qbox) need it on, and it's required for more than 48 players.",
+      "description_translations": {},
+      "name_translations": {},
+      "env_variable": "ONESYNC",
+      "default_value": "on",
+      "user_viewable": true,
+      "user_editable": true,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "in:on,legacy,off",
+        "exclude_if:TXADMIN_ENABLE,1"
       ]
     },
     {

@@ -94,24 +94,25 @@ if [ "$txadmin" != "1" ] && [ ! -f server.cfg ]; then
   [ "${CFX_GAME:-fivem}" = "redm" ] && gamename=rdr3
   cat >server.cfg <<CFG
 # server.cfg: written once by the installer, then yours to edit.
-# The panel keeps the ports, hostname and player count in step with the
-# server's Startup page.
+# The panel keeps the two endpoint lines on the server's port. Everything else
+# is yours: the panel's Configuration page edits this file in place.
 endpoint_add_tcp "0.0.0.0:30120"
 endpoint_add_udp "0.0.0.0:30120"
 
-sv_hostname "${SERVER_HOSTNAME:-My FXServer}"
-sets sv_projectName "${SERVER_HOSTNAME:-My FXServer}"
-sv_maxclients ${MAX_PLAYERS:-48}
+sv_hostname "My FiveM server"
+sets sv_projectName "My FiveM server"
+sets sv_projectDesc "A FiveM server"
+sv_maxclients 48
+sv_licenseKey ""
 set gamename "$gamename"
-set onesync on
 sv_enforceGameBuild 3095
 
 ensure mapmanager
 ensure chat
 ensure spawnmanager
-ensure sessionmanager
 ensure basic-gamemode
-ensure hardcap
+ensure playernames
+ensure baseevents
 
 add_ace group.admin command allow
 add_ace group.admin command.quit deny
