@@ -213,6 +213,23 @@
         "required",
         "in:0,1"
       ]
+    },
+    {
+      "name": "Keep crash dumps",
+      "order": 20,
+      "description": "Keeps FXServer's core dump in the server folder when it crashes. They're hundreds of MB, so off unless someone is debugging a crash.",
+      "description_translations": {},
+      "name_translations": {},
+      "env_variable": "CORE_DUMPS",
+      "default_value": "0",
+      "user_viewable": false,
+      "user_editable": false,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "in:0,1"
+      ]
     }
   ]
 }
