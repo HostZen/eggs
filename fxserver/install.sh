@@ -92,31 +92,13 @@ if [ "$txadmin" != "1" ] && [ ! -f server.cfg ]; then
   step 95 "Writing server.cfg"
   gamename=gta5
   [ "${CFX_GAME:-fivem}" = "redm" ] && gamename=rdr3
-  cat >server.cfg <<CFG
-# Your FiveM server's settings. You can edit them here or on the panel's
-# Configuration page, and changes take effect after a restart.
-# The two endpoint lines are kept on your server's port automatically.
-endpoint_add_tcp "0.0.0.0:30120"
-endpoint_add_udp "0.0.0.0:30120"
-
-sv_hostname "My FiveM server"
-sets sv_projectName "My FiveM server"
-sets sv_projectDesc "A FiveM server"
-sv_maxclients 48
-sv_licenseKey ""
-set gamename "$gamename"
-sv_enforceGameBuild 3095
-
-ensure mapmanager
-ensure chat
-ensure spawnmanager
-ensure basic-gamemode
-ensure playernames
-ensure baseevents
-
-add_ace group.admin command allow
-add_ace group.admin command.quit deny
+  # The body is fxserver/server.cfg, inlined by scripts/build.mjs.
+  cat >server.cfg <<'CFG'
+@@include server.cfg@@
 CFG
+  if [ "$gamename" = "rdr3" ]; then
+    sed -i -e 's/^set gamename "gta5"$/set gamename "rdr3"/' -e '/^sv_enforceGameBuild /d' server.cfg
+  fi
   ok "server.cfg written."
 fi
 

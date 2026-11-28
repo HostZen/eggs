@@ -21,4 +21,4 @@ Images come from [HostZen/yolks](https://github.com/HostZen/yolks).
 
 ## Editing
 
-Each egg is `egg.base.json` plus `install.sh`. Run `node scripts/build.mjs` to rebuild `egg-<egg>.json` (CI checks it's up to date).
+Each egg is `egg.base.json` plus `install.sh`. A line `@@include <file>@@` in `install.sh` pulls in a file from the egg's folder, like `fxserver/server.cfg`, the starter config for servers without txAdmin. Run `node scripts/build.mjs` to rebuild `egg-<egg>.json` (CI checks it's up to date).
