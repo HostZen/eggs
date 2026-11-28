@@ -93,9 +93,9 @@ if [ "$txadmin" != "1" ] && [ ! -f server.cfg ]; then
   gamename=gta5
   [ "${CFX_GAME:-fivem}" = "redm" ] && gamename=rdr3
   cat >server.cfg <<CFG
-# server.cfg: written once by the installer, then yours to edit.
-# The panel keeps the two endpoint lines on the server's port. Everything else
-# is yours: the panel's Configuration page edits this file in place.
+# Your FiveM server's settings. You can edit them here or on the panel's
+# Configuration page, and changes take effect after a restart.
+# The two endpoint lines are kept on your server's port automatically.
 endpoint_add_tcp "0.0.0.0:30120"
 endpoint_add_udp "0.0.0.0:30120"
 
