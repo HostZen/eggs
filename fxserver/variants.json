@@ -1,0 +1,8 @@
+{
+  "redm": {
+    "uuid": "1dae208e-cee9-4545-8864-c629ec7a280a",
+    "name": "RedM",
+    "description": "RedM servers, with txAdmin. Versions are picked on the FXServer extension's Artifacts page. By HostZen.",
+    "variables": { "CFX_GAME": "redm" }
+  }
+}

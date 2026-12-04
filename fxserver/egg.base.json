@@ -1,7 +1,7 @@
 {
   "uuid": "e8984fee-72ae-47c7-9fb7-d353b3d893ce",
-  "name": "FXServer",
-  "description": "FiveM and RedM servers, with txAdmin. Versions are picked on the FiveM extension's Artifacts page. By HostZen.",
+  "name": "FiveM",
+  "description": "FiveM servers, with txAdmin. Versions are picked on the FXServer extension's Artifacts page. By HostZen.",
   "author": "support@hostzen.net",
   "config": {
     "files": {
@@ -66,7 +66,7 @@
     {
       "name": "Use txAdmin",
       "name_translations": {},
-      "description": "txAdmin is FiveM's web panel for running your server, with its own setup, admins and settings. Without it, the server runs straight from server.cfg.",
+      "description": "txAdmin is the Cfx.re web panel for running your server, with its own setup, admins and settings. Without it, the server runs straight from server.cfg.",
       "description_translations": {},
       "order": 2,
       "env_variable": "TXADMIN_ENABLE",
@@ -133,7 +133,7 @@
     {
       "name": "txAdmin port (fallback)",
       "name_translations": {},
-      "description": "Used only when the server has no second port: the FiveM extension otherwise gives txAdmin the server's second allocation.",
+      "description": "Used only when the server has no second port: the FXServer extension otherwise gives txAdmin the server's second allocation.",
       "description_translations": {},
       "order": 11,
       "env_variable": "TXHOST_TXA_PORT",
@@ -184,7 +184,7 @@
     {
       "name": "Download link",
       "name_translations": {},
-      "description": "Set by the FiveM extension's Artifacts page: the chosen build's fx.tar.xz.",
+      "description": "Set by the FXServer extension's Artifacts page: the chosen build's fx.tar.xz.",
       "description_translations": {},
       "order": 14,
       "env_variable": "DOWNLOAD_URL",

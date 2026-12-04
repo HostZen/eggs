@@ -1,5 +1,5 @@
 #!/bin/bash
-# FXServer install: DOWNLOAD_URL (set by the FiveM extension's Artifacts page), else
+# FXServer install: DOWNLOAD_URL (set by the FXServer extension's Artifacts page), else
 # FIVEM_VERSION recommended/latest. Fails loudly so the panel offers a retry.
 set -Eeuo pipefail
 
@@ -40,20 +40,27 @@ cd "$SERVER" || fail "the server folder isn't mounted."
 step 5 "Finding the build"
 url="${DOWNLOAD_URL:-}"
 version="${FIVEM_VERSION:-recommended}"
+build=""
 if [ -n "$url" ]; then
   info "Chosen on the Artifacts page."
 elif [ "$version" = "recommended" ] || [ "$version" = "latest" ] || [ -z "$version" ]; then
   version=${version:-recommended}
   changelog=$(fetch "$CHANGELOG") || fail "couldn't reach CFX's version list." "CFX may be down. Try again in a few minutes."
   url=$(jq -r --arg v "$version" '.[$v + "_download"] // empty' <<<"$changelog")
+  build=$(jq -r --arg v "$version" '.[$v] // empty' <<<"$changelog")
   [ -n "$url" ] || fail "CFX's version list has no $version build." "Try again later, or pick a version on the Artifacts page."
   info "CFX's $version build."
 else
   fail "build $version needs its download link." "Pick it on the Artifacts page, which sets the link and reinstalls for you."
 fi
 [[ "$url" =~ ^https:// ]] || fail "the download link isn't an https:// link: $url"
-build=$(grep -oE '/[0-9]+-[0-9a-f]{40}/' <<<"$url" | grep -oE '^/[0-9]+' | tr -d / || true)
-ok "FXServer ${build:-build} from ${url%%/artifacts/*}"
+# CFX's own links (cfx-downloads) carry no build number: it's the changelog's, or FIVEM_VERSION,
+# which the Artifacts page sets to the build it picked. Old runtime.fivem.net links have it.
+[ -z "$build" ] && build=$(grep -oE '/[0-9]+-[0-9a-f]{40}/' <<<"$url" | grep -oE '^/[0-9]+' | tr -d / || true)
+[ -z "$build" ] && [[ "$version" =~ ^[0-9]+$ ]] && build=$version
+[[ "$build" =~ ^[0-9]+$ ]] || build=""
+host=${url#https://}
+ok "FXServer ${build:-build} from ${host%%/*}"
 
 step 15 "Downloading"
 fetch -o "$WORK/fx.tar.xz" "$url" || fail "the download failed." "CFX may have removed this build. Pick another on the Artifacts page."
@@ -97,7 +104,9 @@ if [ "$txadmin" != "1" ] && [ ! -f server.cfg ]; then
 @@include server.cfg@@
 CFG
   if [ "$gamename" = "rdr3" ]; then
-    sed -i -e 's/^set gamename "gta5"$/set gamename "rdr3"/' -e '/^sv_enforceGameBuild /d' server.cfg
+    # 1491 is RDR2's last build; unpinned, RedM runs 1311. playernames and baseevents are GTA-only.
+    sed -i -e 's/^set gamename "gta5"$/set gamename "rdr3"/' -e 's/^sv_enforceGameBuild .*/sv_enforceGameBuild 1491/' \
+      -e '/^ensure playernames$/d' -e '/^ensure baseevents$/d' -e 's/^# Your FiveM server/# Your RedM server/' server.cfg
   fi
   ok "server.cfg written."
 fi
