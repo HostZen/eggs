@@ -24,8 +24,15 @@
             "replace_with": "{{server.build.default.port}}"
           },
           {
+            "match": "enable-query",
+            "insert_new": true,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "true"
+          },
+          {
             "match": "query.port",
-            "insert_new": false,
+            "insert_new": true,
             "update_existing": true,
             "if_value": null,
             "replace_with": "{{server.build.default.port}}"
@@ -42,6 +49,20 @@
             "update_existing": true,
             "if_value": null,
             "replace_with": "0.0.0.0:{{server.build.default.port}}"
+          },
+          {
+            "match": "query.enabled",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "true"
+          },
+          {
+            "match": "query.port",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "{{server.build.default.port}}"
           }
         ]
       },
@@ -55,6 +76,20 @@
             "update_existing": true,
             "if_value": null,
             "replace_with": "0.0.0.0:{{server.build.default.port}}"
+          },
+          {
+            "match": "listeners[0].query_enabled",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "true"
+          },
+          {
+            "match": "listeners[0].query_port",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "{{server.build.default.port}}"
           }
         ]
       }
