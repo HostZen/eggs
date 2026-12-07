@@ -1,0 +1,201 @@
+{
+  "uuid": "f810198b-41cf-49f4-8fed-425318919662",
+  "name": "Minecraft: Java Edition",
+  "description": "Minecraft: Java Edition servers and proxies: Paper, Purpur, Fabric, Forge, NeoForge, Vanilla, Velocity, BungeeCord and more, from mcjars.app. Versions are picked on the Minecraft extension's Version page. By HostZen.",
+  "author": "support@hostzen.net",
+  "config": {
+    "files": {
+      "server.properties": {
+        "create_new": false,
+        "parser": "properties",
+        "replace": [
+          {
+            "match": "server-ip",
+            "insert_new": true,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "0.0.0.0"
+          },
+          {
+            "match": "server-port",
+            "insert_new": true,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "{{server.build.default.port}}"
+          },
+          {
+            "match": "query.port",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "{{server.build.default.port}}"
+          }
+        ]
+      },
+      "velocity.toml": {
+        "create_new": false,
+        "parser": "toml",
+        "replace": [
+          {
+            "match": "bind",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "0.0.0.0:{{server.build.default.port}}"
+          }
+        ]
+      },
+      "config.yml": {
+        "create_new": false,
+        "parser": "yaml",
+        "replace": [
+          {
+            "match": "listeners[0].host",
+            "insert_new": false,
+            "update_existing": true,
+            "if_value": null,
+            "replace_with": "0.0.0.0:{{server.build.default.port}}"
+          }
+        ]
+      }
+    },
+    "startup": {
+      "done": [
+        "Done (",
+        "Listening on /"
+      ],
+      "strip_ansi": true
+    },
+    "stop": {
+      "type": "signal",
+      "value": "SIGTERM"
+    }
+  },
+  "scripts": {
+    "installation": {
+      "container": "ghcr.io/hostzen/installers:alpine",
+      "entrypoint": "bash",
+      "content": "#!/bin/bash\n# Minecraft: Java Edition install: MC_TYPE / MC_VERSION / MC_BUILD from mcjars.app. Also the\n# Version page's reinstall, so it only ever replaces the server jar and libraries/: worlds,\n# configs, plugins and mods are never touched.\nset -Eeuo pipefail\n\nSERVER=/mnt/server\nAPI=https://mcjars.app/api\nUA=\"HostZen-Minecraft-Installer/1.0 (+https://hostzen.net)\"\n\nif [ -z \"${NO_COLOR:-}\" ]; then\n  B=$'\\e[1m' D=$'\\e[2m' A=$'\\e[38;2;59;130;246m' G=$'\\e[38;2;34;197;94m' X=$'\\e[38;2;239;68;68m' R=$'\\e[0m'\nelse\n  B='' D='' A='' G='' X='' R=''\nfi\n# Calagopus Wings reads these for the panel's progress bar and failure reason.\nprogress() { [ -n \"${INSTALL_PROGRESS_FILE:-}\" ] && printf '%s %s\\n' \"$1\" \"$2\" >>\"$INSTALL_PROGRESS_FILE\" || true; }\nstep() {\n  progress \"$1\" \"$2\"\n  printf '\\n%s▸%s %s%s%s\\n' \"$A\" \"$R\" \"$B\" \"$2\" \"$R\"\n}\ninfo() { printf '  %s%s%s\\n' \"$D\" \"$*\" \"$R\"; }\nok() { printf '  %s✔%s %s\\n' \"$G\" \"$R\" \"$*\"; }\nfail() {\n  [ -n \"${INSTALL_STATUS_FILE:-}\" ] && printf '%s\\n' \"${1^} ${2:-}\" >\"$INSTALL_STATUS_FILE\"\n  printf '\\n%s✖ Install failed:%s %s\\n' \"$X$B\" \"$R\" \"$1\" >&2\n  [ -n \"${2:-}\" ] && printf '  %s\\n' \"$2\" >&2\n  printf '  %sThe server was left as it was. Fix the above and reinstall to try again.%s\\n\\n' \"$D\" \"$R\" >&2\n  exit 1\n}\ntrap 'fail \"unexpected error (line $LINENO: $BASH_COMMAND).\"' ERR\n# Staged on the server's disk: the installer's /tmp is a small tmpfs, too small for modded builds.\nWORK=$SERVER/.hostzen/install\ntrap 'rm -rf \"$WORK\"' EXIT\n\nfetch() { curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -A \"$UA\" \"$@\"; }\napi() { fetch \"$API/$1\" || fail \"couldn't reach the Minecraft version list (mcjars.app).\" \"It may be down. Try again in a few minutes.\"; }\n\nprintf '\\n  %s%sHOSTZEN%s  Minecraft: Java Edition install\\n' \"$B\" \"$A\" \"$R\"\ncd \"$SERVER\" || fail \"the server folder isn't mounted.\"\nrm -rf \"$WORK\"\nmkdir -p \"$WORK\"\n\ntype=$(tr '[:lower:]' '[:upper:]' <<<\"${MC_TYPE:-PAPER}\")\nversion=${MC_VERSION:-latest}\nbuild_id=${MC_BUILD:-latest}\n[[ \"$type\" =~ ^[A-Z0-9_]+$ ]] || fail \"\\\"$type\\\" isn't a server type.\" \"Pick one on the Version page.\"\n\nstep 5 \"Finding the build\"\napi \"v2/builds/$type\" >\"$WORK/versions.json\"\njq -e '.success' \"$WORK/versions.json\" >/dev/null || fail \"mcjars.app doesn't know the server type $type.\" \"Pick one on the Version page.\"\n\nif [[ \"$build_id\" =~ ^[0-9]+$ ]]; then\n  api \"v1/build/$build_id\" | jq '.build // empty' >\"$WORK/build.json\"\n  [ -s \"$WORK/build.json\" ] || fail \"build $build_id wasn't found.\" \"Pick a version on the Version page.\"\n  [ \"$(jq -r .type \"$WORK/build.json\")\" = \"$type\" ] ||\n    fail \"build $build_id is a $(jq -r .type \"$WORK/build.json\") build, not $type.\" \"Pick a version on the Version page.\"\nelse\n  if [ \"$version\" = \"latest\" ] || [ -z \"$version\" ]; then\n    # The newest stable release: mcjars lists versions oldest first.\n    version=$(jq -r '.builds | to_entries | map(select(.value.type == \"RELEASE\")) as $r\n      | ($r | map(select(.value.latest.experimental | not)) | last // ($r | last) // null) | .key // empty' \"$WORK/versions.json\")\n    [ -n \"$version\" ] || fail \"mcjars.app has no $type release.\" \"Pick a version on the Version page.\"\n  fi\n  api \"v2/builds/$type/$version\" >\"$WORK/builds.json\"\n  jq '.builds | (map(select(.experimental | not)) | first) // first // empty' \"$WORK/builds.json\" >\"$WORK/build.json\"\n  [ -s \"$WORK/build.json\" ] || fail \"$type has no builds for $version.\" \"Pick a version on the Version page.\"\nfi\n\nkey=$(jq -r '.versionId // .projectVersionId' \"$WORK/build.json\")\njava=$(jq -r --arg k \"$key\" '.builds[$k].java // empty' \"$WORK/versions.json\")\nname=$(api v2/types | jq -r --arg t \"$type\" '[.types[][$t] | select(.)][0].name // $t')\nlabel=\"$name $key ($(jq -r .name \"$WORK/build.json\"))\"\n{ [ \"$(jq -r .name \"$WORK/build.json\")\" = \"$key\" ] || [ \"$type\" = VANILLA ]; } && label=\"$name $key\"\nok \"$label${java:+, Java $java}\"\n\n# mcjars' steps (download, unzip, remove) run in a staging folder; only the result is copied in.\nstep 15 \"Downloading\"\nstage=$WORK/stage\nmkdir -p \"$stage\"\nremove_libraries=0\ngroups=$(jq '.installation | length' \"$WORK/build.json\")\nfor ((g = 0; g < groups; g++)); do\n  while IFS= read -r s; do\n    case $(jq -r .type <<<\"$s\") in\n      download)\n        file=$(jq -r .file <<<\"$s\")\n        url=$(jq -r .url <<<\"$s\")\n        size=$(jq -r '.size // empty' <<<\"$s\")\n        [[ \"$file\" != /* && \"$file\" != *..* ]] || fail \"the build has an unexpected file name: $file\"\n        info \"$file ($(numfmt --to=iec \"${size:-0}\" 2>/dev/null || echo \"${size:-?} bytes\"))\"\n        mkdir -p \"$(dirname \"$stage/$file\")\"\n        fetch -o \"$stage/$file\" \"$url\" || fail \"downloading $file failed.\" \"Try again in a few minutes.\"\n        [ -z \"$size\" ] || [ \"$(stat -c %s \"$stage/$file\")\" = \"$size\" ] || fail \"$file didn't download completely.\" \"Try again.\"\n        ;;\n      unzip)\n        file=$(jq -r .file <<<\"$s\")\n        location=$(jq -r '.location // \".\"' <<<\"$s\")\n        [ \"$location\" = \".\" ] || fail \"the build unpacks somewhere unexpected: $location\"\n        unzip -q -o \"$stage/$file\" -d \"$stage\" || fail \"$file is damaged.\" \"Try again.\"\n        ;;\n      remove)\n        location=$(jq -r .location <<<\"$s\")\n        if [ \"$location\" = \"libraries\" ]; then\n          remove_libraries=1\n          rm -rf \"${stage:?}/libraries\"\n        elif [[ \"$location\" != */* && -e \"$stage/$location\" ]]; then\n          rm -rf \"${stage:?}/$location\"\n        fi\n        ;;\n    esac\n  done < <(jq -c --argjson g \"$g\" '.installation[$g][]' \"$WORK/build.json\")\n  progress $((15 + 60 * (g + 1) / groups)) \"Downloading\"\ndone\n[ -f \"$stage/server.jar\" ] || fail \"the build has no server.jar.\" \"Pick another build on the Version page.\"\njarfile=${SERVER_JARFILE:-server.jar}\n[ \"$jarfile\" = \"server.jar\" ] || mv \"$stage/server.jar\" \"$stage/$jarfile\"\n\nstep 80 \"Installing\"\n[ $remove_libraries -eq 1 ] && rm -rf libraries\n# Jars and libraries/ are replaced; other files (start scripts, default configs) only added if missing.\n(cd \"$stage\" && find . -type f) | while IFS= read -r f; do\n  f=${f#./}\n  if [[ \"$f\" == libraries/* || \"$f\" == *.jar ]] || [ ! -e \"$f\" ]; then\n    mkdir -p \"$(dirname \"$f\")\"\n    cp -f \"$stage/$f\" \"$f\"\n  fi\ndone\nok \"$label installed.\"\n\ncase $type in\n  VELOCITY | VELOCITY_CTD) ;;\n  BUNGEECORD | WATERFALL)\n    # BungeeCord fills in the rest of its config on first start; Wings sets the port before it.\n    [ -e config.yml ] || printf 'listeners:\\n- host: 0.0.0.0:25577\\n  query_port: 25577\\n' >config.yml\n    ;;\n  *)\n    # Wings sets the port in it before each start, so the first start already uses the right one.\n    [ -e server.properties ] || printf 'server-ip=0.0.0.0\\nserver-port=25565\\n' >server.properties\n    ;;\nesac\n\nmkdir -p .hostzen\njq -n --arg type \"$type\" --arg version \"$key\" --argjson build \"$(jq .id \"$WORK/build.json\")\" \\\n  --arg name \"$(jq -r .name \"$WORK/build.json\")\" --arg label \"$label\" --arg java \"$java\" \\\n  --arg installed \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" \\\n  '{type: $type, version: $version, build: $build, name: $name, label: $label, java: ($java | tonumber? // null), installed: $installed}' \\\n  >.hostzen/build.json\n\nprogress 100 \"Installed\"\n[ -n \"${INSTALL_STATUS_FILE:-}\" ] && echo 0 >\"$INSTALL_STATUS_FILE\"\nprintf '\\n%s✔ Install complete.%s %s is ready to start.\\n\\n' \"$G$B\" \"$R\" \"$label\"\n"
+    }
+  },
+  "startup_commands": {
+    "Default": "minecraft"
+  },
+  "force_outgoing_ip": false,
+  "separate_port": false,
+  "features": [
+    "eula",
+    "java_version"
+  ],
+  "docker_images": {
+    "Java 25": "ghcr.io/hostzen/yolks:java_25",
+    "Java 21": "ghcr.io/hostzen/yolks:java_21",
+    "Java 17": "ghcr.io/hostzen/yolks:java_17",
+    "Java 11": "ghcr.io/hostzen/yolks:java_11",
+    "Java 8": "ghcr.io/hostzen/yolks:java_8"
+  },
+  "file_denylist": [],
+  "variables": [
+    {
+      "name": "Server type",
+      "name_translations": {},
+      "description": "The server software, as an mcjars.app type (PAPER, FABRIC, VELOCITY…). Change it on the Version page, which reinstalls the server for you.",
+      "description_translations": {},
+      "order": 1,
+      "env_variable": "MC_TYPE",
+      "default_value": "PAPER",
+      "user_viewable": true,
+      "user_editable": false,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "regex:/^[A-Z0-9_]{2,32}$/"
+      ]
+    },
+    {
+      "name": "Minecraft version",
+      "name_translations": {},
+      "description": "latest for the newest release, or a version like 1.21.4 (a proxy's own version for Velocity and BungeeCord). Change it on the Version page.",
+      "description_translations": {},
+      "order": 2,
+      "env_variable": "MC_VERSION",
+      "default_value": "latest",
+      "user_viewable": true,
+      "user_editable": false,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "max:64"
+      ]
+    },
+    {
+      "name": "Build",
+      "name_translations": {},
+      "description": "latest, or an mcjars.app build ID. Change it on the Version page.",
+      "description_translations": {},
+      "order": 3,
+      "env_variable": "MC_BUILD",
+      "default_value": "latest",
+      "user_viewable": true,
+      "user_editable": false,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "regex:/^(latest|[0-9]{1,12})$/"
+      ]
+    },
+    {
+      "name": "Java flags",
+      "name_translations": {},
+      "description": "Extra flags for Java, like Aikar's flags. Memory is already set from the server's plan.",
+      "description_translations": {},
+      "order": 4,
+      "env_variable": "JVM_FLAGS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "secret": false,
+      "rules": [
+        "nullable",
+        "string",
+        "max:2048"
+      ]
+    },
+    {
+      "name": "Malware scan",
+      "name_translations": {},
+      "description": "Checks new plugins and mods for known Minecraft malware before the server starts, and won't start it if any is found.",
+      "description_translations": {},
+      "order": 5,
+      "env_variable": "HZ_MALWARE_SCAN",
+      "default_value": "1",
+      "user_viewable": true,
+      "user_editable": true,
+      "secret": false,
+      "rules": [
+        "required",
+        "boolean"
+      ]
+    },
+    {
+      "name": "Server jar",
+      "name_translations": {},
+      "description": "The jar file the server starts. Only change it to run a jar you uploaded yourself.",
+      "description_translations": {},
+      "order": 6,
+      "env_variable": "SERVER_JARFILE",
+      "default_value": "server.jar",
+      "user_viewable": true,
+      "user_editable": true,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "regex:/^[\\w.\\/-]+\\.jar$/"
+      ]
+    }
+  ]
+}

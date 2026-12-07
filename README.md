@@ -19,6 +19,24 @@
 
 Images come from [HostZen/yolks](https://github.com/HostZen/yolks).
 
+## Minecraft: Java Edition (`minecraft-java/`)
+
+`egg-minecraft-java.json`: one egg for every server type [mcjars.app](https://mcjars.app) has, from Paper, Purpur, Fabric, Forge, NeoForge and Vanilla to the Velocity and BungeeCord proxies. Pairs with the HostZen Minecraft extension, whose Version page picks the type, version and build, but works without it (the latest Paper release by default).
+
+- `MC_TYPE` (an mcjars type such as `PAPER`, `FABRIC` or `VELOCITY`), `MC_VERSION` (`latest` or a version; a proxy's own version for Velocity and BungeeCord) and `MC_BUILD` (`latest` or an mcjars build ID) pick what's installed. Change them and reinstall to switch: the install only replaces the server jar and `libraries/`, never worlds, configs, plugins or mods. Moving a world to an older Minecraft version doesn't work; Minecraft refuses to load it.
+- The install writes `.hostzen/build.json` (type, version, build, label and the Java version mcjars recommends). If the server's image has an older Java, it won't start and says which Java to pick; the panel's Java version popup offers the switch.
+- `JVM_FLAGS` are passed to Java as written, after `-Xms128M -XX:MaxRAMPercentage=95.0`. `HZ_MALWARE_SCAN` (on by default) scans new plugins and mods before each start: see [HostZen/yolks](https://github.com/HostZen/yolks).
+- Stop sends SIGTERM, which every server type handles by saving and shutting down. The EULA is left to the panel's EULA popup.
+- Wings sets the port in `server.properties`, `velocity.toml` or BungeeCord's `config.yml` before each start.
+
+### Moving an existing server onto this egg
+
+1. Stop the server and take a backup.
+2. In Admin → Servers → the server → Startup, change the egg to Minecraft: Java Edition, keeping the server's files.
+3. Set `MC_TYPE` and `MC_VERSION` to what it runs now (for example `PAPER` and `1.21.4`), and pick the matching Java image.
+4. Reinstall it. The install replaces only the server jar and `libraries/`; the world, configs and plugins stay. A custom jar name keeps working if `SERVER_JARFILE` is set to it, though the next install also writes that name.
+5. Start it. The first start scans every plugin and mod for malware, which can take a minute.
+
 ## Editing
 
 Each egg is `egg.base.json` plus `install.sh`. A line `@@include <file>@@` in `install.sh` pulls in a file from the egg's folder, like `fxserver/server.cfg`, the starter config for servers without txAdmin. An optional `variants.json` builds more eggs from the same base, with their own UUID, name and variable defaults (`fxserver/variants.json` makes the RedM egg). Run `node scripts/build.mjs` to rebuild the `egg-*.json` files (CI checks they're up to date).
