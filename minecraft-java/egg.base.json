@@ -129,7 +129,9 @@
     "Java 11": "ghcr.io/hostzen/yolks:java_11",
     "Java 8": "ghcr.io/hostzen/yolks:java_8"
   },
-  "file_denylist": [],
+  "file_denylist": [
+    ".hostzen"
+  ],
   "variables": [
     {
       "name": "Server type",
