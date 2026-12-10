@@ -136,7 +136,7 @@
     {
       "name": "Server type",
       "name_translations": {},
-      "description": "The server software, as an mcjars.app type (PAPER, FABRIC, VELOCITY\u2026). Change it on the Version page, which reinstalls the server for you.",
+      "description": "The server software, as an mcjars.app type (PAPER, FABRIC, VELOCITY…). Change it on the Version page, which reinstalls the server for you.",
       "description_translations": {},
       "order": 1,
       "env_variable": "MC_TYPE",
@@ -202,11 +202,28 @@
       ]
     },
     {
+      "name": "Java memory",
+      "name_translations": {},
+      "description": "auto sizes Java's memory from the server's plan and how many mods and plugins it has, leaving room for what Java needs outside it. Or a size in MB, like 3072.",
+      "description_translations": {},
+      "order": 5,
+      "env_variable": "HZ_HEAP",
+      "default_value": "auto",
+      "user_viewable": true,
+      "user_editable": true,
+      "secret": false,
+      "rules": [
+        "required",
+        "string",
+        "regex:/^(auto|[1-9][0-9]{1,6})$/"
+      ]
+    },
+    {
       "name": "Malware scan",
       "name_translations": {},
       "description": "Checks new plugins and mods for known Minecraft malware before the server starts, and won't start it if any is found.",
       "description_translations": {},
-      "order": 5,
+      "order": 6,
       "env_variable": "HZ_MALWARE_SCAN",
       "default_value": "1",
       "user_viewable": true,
@@ -222,7 +239,7 @@
       "name_translations": {},
       "description": "The jar file the server starts. Only change it to run a jar you uploaded yourself.",
       "description_translations": {},
-      "order": 6,
+      "order": 7,
       "env_variable": "SERVER_JARFILE",
       "default_value": "server.jar",
       "user_viewable": true,
