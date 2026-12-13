@@ -46,7 +46,12 @@ version=${MC_VERSION:-latest}
 build_id=${MC_BUILD:-latest}
 [[ "$type" =~ ^[A-Z0-9_]+$ ]] || fail "\"$type\" isn't a server type." "Pick one on the Version page."
 
-step 5 "Finding the build"
+@@include modpack.sh@@
+pack_prepare
+# The bar's share for the server software: all of it, or what's left after a modpack.
+at() { if [ -n "$pack" ]; then echo $((70 + $1 * 30 / 100)); else echo "$1"; fi; }
+
+step "$( [ -n "$pack" ] && echo 8 || echo 5)" "Finding the server software"
 api "v2/builds/$type" >"$WORK/versions.json"
 jq -e '.success' "$WORK/versions.json" >/dev/null || fail "mcjars.app doesn't know the server type $type." "Pick one on the Version page."
 
@@ -63,7 +68,9 @@ else
     [ -n "$version" ] || fail "mcjars.app has no $type release." "Pick a version on the Version page."
   fi
   api "v2/builds/$type/$version" >"$WORK/builds.json"
-  jq '.builds | (map(select(.experimental | not)) | first) // first // empty' "$WORK/builds.json" >"$WORK/build.json"
+  # A modpack's own loader version when mcjars has it, else the newest stable build.
+  jq --arg loader "$pack_loader" '.builds | ((if $loader != "" then map(select(.projectVersionId == $loader or .name == $loader)) else [] end) | first)
+    // (map(select(.experimental | not)) | first) // first // empty' "$WORK/builds.json" >"$WORK/build.json"
   [ -s "$WORK/build.json" ] || fail "$type has no builds for $version." "Pick a version on the Version page."
 fi
 
@@ -74,8 +81,10 @@ label="$name $key ($(jq -r .name "$WORK/build.json"))"
 { [ "$(jq -r .name "$WORK/build.json")" = "$key" ] || [ "$type" = VANILLA ]; } && label="$name $key"
 ok "$label${java:+, Java $java}"
 
+pack_install
+
 # mcjars' steps (download, unzip, remove) run in a staging folder; only the result is copied in.
-step 15 "Downloading"
+step "$(at 15)" "Downloading $label"
 stage=$WORK/stage
 mkdir -p "$stage"
 remove_libraries=0
@@ -110,13 +119,13 @@ for ((g = 0; g < groups; g++)); do
         ;;
     esac
   done < <(jq -c --argjson g "$g" '.installation[$g][]' "$WORK/build.json")
-  progress $((15 + 60 * (g + 1) / groups)) "Downloading"
+  progress "$(at $((15 + 60 * (g + 1) / groups)))" "Downloading $label"
 done
 [ -f "$stage/server.jar" ] || fail "the build has no server.jar." "Pick another build on the Version page."
 jarfile=${SERVER_JARFILE:-server.jar}
 [ "$jarfile" = "server.jar" ] || mv "$stage/server.jar" "$stage/$jarfile"
 
-step 80 "Installing"
+step "$(at 80)" "Installing $label"
 [ $remove_libraries -eq 1 ] && rm -rf libraries
 # Jars and libraries/ are replaced; other files (start scripts, default configs) only added if missing.
 (cd "$stage" && find . -type f) | while IFS= read -r f; do
@@ -147,6 +156,7 @@ jq -n --arg type "$type" --arg version "$key" --argjson build "$(jq .id "$WORK/b
   '{type: $type, version: $version, build: $build, name: $name, label: $label, java: ($java | tonumber? // null), installed: $installed}' \
   >.hostzen/build.json
 
-progress 100 "Installed"
+pack_finish
+progress 100 "${pack_name:-$label} is installed"
 [ -n "${INSTALL_STATUS_FILE:-}" ] && echo 0 >"$INSTALL_STATUS_FILE"
 printf '\n%s✔ Install complete.%s %s is ready to start.\n\n' "$G$B" "$R" "$label"
