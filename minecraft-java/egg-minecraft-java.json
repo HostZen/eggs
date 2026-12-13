@@ -237,7 +237,7 @@
     {
       "name": "Server jar",
       "name_translations": {},
-      "description": "The jar file the server starts. Only change it to run a jar you uploaded yourself.",
+      "description": "The file that your server starts.",
       "description_translations": {},
       "order": 7,
       "env_variable": "SERVER_JARFILE",
