@@ -1,10 +1,11 @@
-# Modpacks. The Minecraft extension writes hostzen-modpack.json into the server, then asks for this
+# Modpacks. The Minecraft extension writes .hostzen-modpack/request.json into the server, then asks for this
 # reinstall: the pack's files are downloaded here, then the loader is installed as usual below.
 #   { name, version, format: mrpack | curseforge | curseforge-server | ftb, url?, loader?, files?: [{ path, url, sha1? }] }
 # An FTB pack has no single download: every file, settings included, comes from its list.
-# hostzen-modpack-result.json tells the extension which files the pack added and which failed.
-PACK_SPEC=$SERVER/hostzen-modpack.json
-PACK_RESULT=$SERVER/hostzen-modpack-result.json
+# .hostzen-modpack/result.json tells the extension which files the pack added and which failed; the
+# extension deletes the folder once it's read it. (Not .hostzen: the panel can't reach denylisted files.)
+PACK_SPEC=$SERVER/.hostzen-modpack/request.json
+PACK_RESULT=$SERVER/.hostzen-modpack/result.json
 # The hosts the extension accepts pack files from.
 PACK_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net files.feed-the-beast.com github.com raw.githubusercontent.com gitlab.com "
 PACK_PARALLEL=6
@@ -181,6 +182,7 @@ pack_finish() {
   local failed
   sort -u "$WORK/pack-failed" | grep -v '^$' >"$WORK/pack-failed.sorted" || true
   failed=$(wc -l <"$WORK/pack-failed.sorted")
+  mkdir -p "${PACK_RESULT%/*}"
   jq -n --rawfile added "$WORK/pack-added" --rawfile failed "$WORK/pack-failed.sorted" \
     '{files: ($added | split("\n") | map(select(. != "")) | unique), failed: ($failed | split("\n") | map(select(. != "")))}' \
     >"$PACK_RESULT"
