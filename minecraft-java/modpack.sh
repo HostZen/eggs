@@ -1,12 +1,15 @@
 # Modpacks. The Minecraft extension writes hostzen-modpack.json into the server, then asks for this
 # reinstall: the pack's files are downloaded here, then the loader is installed as usual below.
-#   { name, version, format: mrpack | curseforge | curseforge-server, url, loader?, files?: [{ path, url, sha1? }] }
+#   { name, version, format: mrpack | curseforge | curseforge-server | ftb, url?, loader?, files?: [{ path, url, sha1? }] }
+# An FTB pack has no single download: every file, settings included, comes from its list.
 # hostzen-modpack-result.json tells the extension which files the pack added and which failed.
 PACK_SPEC=$SERVER/hostzen-modpack.json
 PACK_RESULT=$SERVER/hostzen-modpack-result.json
 # The hosts the extension accepts pack files from.
-PACK_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net github.com raw.githubusercontent.com gitlab.com "
+PACK_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net files.feed-the-beast.com github.com raw.githubusercontent.com gitlab.com "
 PACK_PARALLEL=6
+# What the download count is of: an FTB list is mostly small settings files.
+pack_what=mods
 pack=''
 pack_name=''
 pack_loader=''
@@ -19,10 +22,15 @@ pack_host_ok() {
 # A path inside the server: relative, no .., no backslashes.
 pack_path_ok() { [[ -n "$1" && "$1" != /* && "$1" != *\\* && "/$1/" != */../* && "/$1/" != */./* ]]; }
 
-# One download, checked against its hash when the pack gives one. Prints "ok|fail <TAB> path".
+# One download, checked against its hash when the pack gives one ("-" when it doesn't: bash
+# merges empty tab-separated fields). Prints "ok|fail <TAB> path".
 pack_fetch_one() {
   local path url sha512 sha1
   IFS=$'\t' read -r path url sha512 sha1 <<<"$1"
+  [ "$sha512" = - ] && sha512=''
+  [ "$sha1" = - ] && sha1=''
+  # Some mod files have spaces in their names.
+  url=${url// /%20}
   mkdir -p "$(dirname "$path")"
   if curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$path.part" "$url" &&
     { [ -z "$sha512" ] || [ "$(sha512sum "$path.part" | cut -d' ' -f1)" = "$sha512" ]; } &&
@@ -47,12 +55,12 @@ pack_fetch_all() {
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     count=$(wc -l <"$out")
-    progress $((from + (to - from) * count / total)) "Downloading mods ($count of $total)"
+    progress $((from + (to - from) * count / total)) "Downloading $pack_what ($count of $total)"
     sleep 1
   done
   wait "$pid" || true
   # The final count, held a moment so the panel (which checks twice a second) shows it.
-  progress "$to" "Downloading mods ($(wc -l <"$out") of $total)"
+  progress "$to" "Downloading $pack_what ($(wc -l <"$out") of $total)"
   sleep 1
 }
 
@@ -78,18 +86,19 @@ pack_prepare() {
   : >"$WORK/pack-added"
   : >"$WORK/pack-failed"
   : >"$WORK/pack-files"
-  jq -e '.url and .format' "$pack" >/dev/null 2>&1 || fail "the modpack request is damaged." "Install it again from the Content page."
+  jq -e '.format and (.url or .format == "ftb")' "$pack" >/dev/null 2>&1 || fail "the modpack request is damaged." "Install it again from the Content page."
   pack_name=$(jq -r '[.name, .version] | map(select(.)) | join(" ")' "$pack")
   local url format
-  url=$(jq -r .url "$pack")
+  url=$(jq -r '.url // empty' "$pack")
   format=$(jq -r .format "$pack")
-  pack_host_ok "$url" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
-
-  step 2 "Downloading $pack_name"
   mkdir -p "$WORK/pack"
-  fetch -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
-  unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null || fail "$pack_name's download is damaged." "Try again."
-  rm -f "$WORK/pack.zip"
+  if [ "$format" != ftb ]; then
+    pack_host_ok "$url" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
+    step 2 "Downloading $pack_name"
+    fetch -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
+    unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null || fail "$pack_name's download is damaged." "Try again."
+    rm -f "$WORK/pack.zip"
+  fi
 
   case $format in
     mrpack)
@@ -101,11 +110,17 @@ pack_prepare() {
       # Files the pack marks as client-only are left out. Modrinth's own CDN first when a file lists several.
       jq -r '.files[] | select(.env.server != "unsupported")
         | [.path, ((.downloads // []) | (map(select(startswith("https://cdn.modrinth.com/"))) + .)[0] // ""),
-           (.hashes.sha512 // ""), (.hashes.sha1 // "")] | @tsv' "$index" >"$WORK/pack-wanted"
+           (.hashes.sha512 // "-"), (.hashes.sha1 // "-")] | @tsv' "$index" >"$WORK/pack-wanted"
+      ;;
+    ftb)
+      pack_loader=$(jq -r '.loader // empty' "$pack")
+      pack_what=files
+      PACK_PARALLEL=16
+      jq -r '(.files // [])[] | [.path, .url, "-", (.sha1 // "-")] | @tsv' "$pack" >"$WORK/pack-wanted"
       ;;
     curseforge | curseforge-server)
       pack_loader=$(jq -r '.loader // empty' "$pack")
-      jq -r '(.files // [])[] | [.path, .url, "", (.sha1 // "")] | @tsv' "$pack" >"$WORK/pack-wanted"
+      jq -r '(.files // [])[] | [.path, .url, "-", (.sha1 // "-")] | @tsv' "$pack" >"$WORK/pack-wanted"
       ;;
     *) fail "$pack_name is in a format we can't install." "Install it again from the Content page." ;;
   esac
@@ -127,7 +142,7 @@ pack_install() {
   local format
   format=$(jq -r .format "$pack")
 
-  step 10 "Downloading mods (0 of $(wc -l <"$WORK/pack-files"))"
+  step 10 "Downloading $pack_what (0 of $(wc -l <"$WORK/pack-files"))"
   pack_fetch_all "$WORK/pack-files" "$WORK/fetched-1" 10 60
   # One more go for anything that failed: usually a busy moment, not a missing file.
   awk -F'\t' '$1 == "fail" { print $2 }' "$WORK/fetched-1" >"$WORK/retry"
@@ -137,7 +152,7 @@ pack_install() {
     awk -F'\t' '$1 == "fail" { print $2 }' "$WORK/fetched-2" >>"$WORK/pack-failed"
   fi
   cat "$WORK"/fetched-* | awk -F'\t' '$1 == "ok" { print $2 }' >>"$WORK/pack-added"
-  ok "$(sort -u "$WORK/pack-added" | wc -l) mods downloaded"
+  ok "$(sort -u "$WORK/pack-added" | wc -l) $pack_what downloaded"
 
   step 66 "Adding the pack's settings"
   case $format in
