@@ -27,7 +27,7 @@ Images come from [HostZen/yolks](https://github.com/HostZen/yolks).
 - The install writes `.hostzen/build.json` (type, version, build, label and the Java version mcjars recommends). If the server's image has an older Java, it won't start and says which Java to pick; the panel's Java version popup offers the switch.
 - `.hostzen` (that record and the malware scan's cache) is in the egg's file deny list: the server uses it, but it's hidden from the file manager, the file API and SFTP.
 - `HZ_HEAP` sets Java's maximum heap: `auto` (the default) takes the container's memory limit and leaves room for what Java uses outside the heap, more for every mod and plugin. A number sets it in MB instead. `JVM_FLAGS` are passed to Java as written, and an `-Xmx` or `MaxRAMPercentage` there replaces `HZ_HEAP`. `HZ_MALWARE_SCAN` (on by default) scans new plugins and mods before each start: see [HostZen/yolks](https://github.com/HostZen/yolks).
-- Stop sends SIGTERM, which every server type handles by saving and shutting down. The EULA is left to the panel's EULA popup.
+- Stop sends SIGTERM, which every server type handles by saving and shutting down. The HostZen Minecraft extension asks for the EULA (the egg's `minecraftjava_eula` feature), whether the server exits for it or waits at a console prompt.
 - Wings sets the port in `server.properties`, `velocity.toml` or BungeeCord's `config.yml` before each start.
 
 ### Moving an existing server onto this egg
