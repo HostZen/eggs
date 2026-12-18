@@ -248,7 +248,24 @@
       "rules": [
         "required",
         "string",
-        "regex:/^[\\w.\\/-]+\\.jar$/"
+        "regex:/^[\\w.-]+\\.jar$/"
+      ]
+    },
+    {
+      "name": "Modpack request",
+      "name_translations": {},
+      "description": "Set by the panel while it installs a modpack. Leave it empty.",
+      "description_translations": {},
+      "order": 8,
+      "env_variable": "HZ_PACK_REQUEST",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": false,
+      "secret": false,
+      "rules": [
+        "nullable",
+        "string",
+        "regex:/^([0-9a-f]{64})?$/"
       ]
     }
   ]

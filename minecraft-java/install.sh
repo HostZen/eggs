@@ -125,6 +125,7 @@ for ((g = 0; g < groups; g++)); do
 done
 [ -f "$stage/server.jar" ] || fail "the build has no server.jar." "Pick another build on the Version page."
 jarfile=${SERVER_JARFILE:-server.jar}
+[[ "$jarfile" =~ ^[A-Za-z0-9_.-]+\.jar$ ]] || fail "the server jar name can only be a file name." "Change it on the Startup page."
 [ "$jarfile" = "server.jar" ] || mv "$stage/server.jar" "$stage/$jarfile"
 
 step "$(at 80)" "Installing $label"

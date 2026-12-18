@@ -6,8 +6,12 @@
 # extension deletes the folder once it's read it. (Not .hostzen: the panel can't reach denylisted files.)
 PACK_SPEC=$SERVER/.hostzen-modpack/request.json
 PACK_RESULT=$SERVER/.hostzen-modpack/result.json
-# The hosts the extension accepts pack files from.
+# The hosts the extension accepts pack files from, and the pack download itself.
 PACK_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net files.feed-the-beast.com github.com raw.githubusercontent.com gitlab.com "
+PACK_MAIN_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net "
+# Download and unpacked size limits for the pack archive, in bytes.
+PACK_MAX_ZIP=$((4 * 1024 * 1024 * 1024))
+PACK_MAX_UNPACKED=$((16 * 1024 * 1024 * 1024))
 PACK_PARALLEL=6
 # What the download count is of: an FTB list is mostly small settings files.
 pack_what=mods
@@ -16,9 +20,9 @@ pack_name=''
 pack_loader=''
 
 pack_host_ok() {
-  local host=${1#https://}
+  local host=${1#https://} hosts=${2:-$PACK_HOSTS}
   host=${host%%/*}
-  [[ "$1" == https://* && "$PACK_HOSTS" == *" $host "* ]]
+  [[ "$1" == https://* && "$hosts" == *" $host "* ]]
 }
 # A path inside the server: relative, no .., no backslashes.
 pack_path_ok() { [[ -n "$1" && "$1" != /* && "$1" != *\\* && "/$1/" != */../* && "/$1/" != */./* ]]; }
@@ -68,7 +72,8 @@ pack_fetch_all() {
 # Copies a folder's files into the server, replacing what's there, and records each one.
 pack_copy() {
   local src=$1
-  [ -d "$src" ] || return 0
+  [ -d "$src" ] && [ ! -L "$src" ] || return 0
+  case "$(realpath -m "$src")/" in "$(realpath -m "$WORK/pack")"/*) ;; *) return 0 ;; esac
   (cd "$src" && find . -type f) | while IFS= read -r f; do
     f=${f#./}
     pack_path_ok "$f" || continue
@@ -84,21 +89,32 @@ pack_prepare() {
   pack=$WORK/pack.json
   mv "$PACK_SPEC" "$pack"
   rm -f "$PACK_RESULT"
+  # Only the request the panel wrote: it sets this hash, which the server's own users can't.
+  if [ -z "${HZ_PACK_REQUEST:-}" ] || [ "$(sha256sum "$pack" | cut -d' ' -f1)" != "$HZ_PACK_REQUEST" ]; then
+    info "Skipped a modpack request the panel didn't make."
+    pack=''
+    return 0
+  fi
   : >"$WORK/pack-added"
   : >"$WORK/pack-failed"
   : >"$WORK/pack-files"
   jq -e '.format and (.url or .format == "ftb")' "$pack" >/dev/null 2>&1 || fail "the modpack request is damaged." "Install it again from the Content page."
-  pack_name=$(jq -r '[.name, .version] | map(select(.)) | join(" ")' "$pack")
+  pack_name=$(jq -r '[.name, .version] | map(select(.)) | join(" ")' "$pack" | tr -d '[:cntrl:]' | cut -c1-200)
   local url format
   url=$(jq -r '.url // empty' "$pack")
   format=$(jq -r .format "$pack")
   mkdir -p "$WORK/pack"
   if [ "$format" != ftb ]; then
-    pack_host_ok "$url" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
+    pack_host_ok "$url" "$PACK_MAIN_HOSTS" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
     step 2 "Downloading $pack_name"
-    fetch -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
+    fetch --max-filesize "$PACK_MAX_ZIP" -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
+    local unpacked
+    unpacked=$(unzip -l "$WORK/pack.zip" 2>/dev/null | tail -1 | awk '{print $1}')
+    [[ "$unpacked" =~ ^[0-9]+$ ]] && [ "$unpacked" -le "$PACK_MAX_UNPACKED" ] || fail "$pack_name is too large to install." "Ask us to install it for you."
     unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null || fail "$pack_name's download is damaged." "Try again."
     rm -f "$WORK/pack.zip"
+    # Links in the archive could point outside the pack.
+    find "$WORK/pack" -type l -delete
   fi
 
   case $format in
@@ -162,7 +178,10 @@ pack_install() {
       pack_copy "$WORK/pack/server-overrides"
       ;;
     curseforge)
-      pack_copy "$WORK/pack/$(jq -r '.overrides // "overrides"' "$WORK/pack/manifest.json" 2>/dev/null || echo overrides)"
+      local overrides
+      overrides=$(jq -r '.overrides // "overrides"' "$WORK/pack/manifest.json" 2>/dev/null || echo overrides)
+      [[ "$overrides" =~ ^[A-Za-z0-9._-]+$ && "$overrides" != . && "$overrides" != .. ]] || overrides=overrides
+      pack_copy "$WORK/pack/$overrides"
       ;;
     curseforge-server)
       # Server packs often wrap everything in one folder. Their start scripts and installers
