@@ -67,7 +67,9 @@ else
       | ($r | map(select(.value.latest.experimental | not)) | last // ($r | last) // null) | .key // empty' "$WORK/versions.json")
     [ -n "$version" ] || fail "mcjars.app has no $type release." "Pick a version on the Version page."
   fi
-  api "v2/builds/$type/$version" >"$WORK/builds.json"
+  # mcjars' regions can lag on a version added today; the type list already carries its newest build.
+  fetch "$API/v2/builds/$type/$version" >"$WORK/builds.json" 2>/dev/null ||
+    jq --arg v "$version" '{builds: [.builds[$v].latest // empty]}' "$WORK/versions.json" >"$WORK/builds.json"
   # A modpack's own loader version when mcjars has it, else the newest stable build.
   jq --arg loader "$pack_loader" '.builds | ((if $loader != "" then map(select(.projectVersionId == $loader or .name == $loader)) else [] end) | first)
     // (map(select(.experimental | not)) | first) // first // empty' "$WORK/builds.json" >"$WORK/build.json"
@@ -146,6 +148,15 @@ case $type in
   *)
     # Wings sets the port in it before each start, so the first start already uses the right one.
     [ -e server.properties ] || printf 'server-ip=0.0.0.0\nserver-port=25565\n' >server.properties
+    ;;
+esac
+
+case $type in
+  PAPER | PURPUR | PUFFERFISH | FOLIA | SPIGOT | CANVAS | DIVINEMC | LEAF | LEAVES | ASPAPER | PLUTO | ARCLIGHT | MOHIST | YOUER | MAGMA)
+    # Query is always on, so don't list plugins to anyone who asks. The server fills in the rest on
+    # first start (Paper 26 moves it into config/paper-global.yml). Only for a new server, so an
+    # owner's own choice stays.
+    [ -e bukkit.yml ] || [ -e config/paper-global.yml ] || printf 'settings:\n  query-plugins: false\n' >bukkit.yml
     ;;
 esac
 

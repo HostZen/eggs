@@ -26,7 +26,7 @@
           {
             "match": "enable-query",
             "insert_new": true,
-            "update_existing": true,
+            "update_existing": false,
             "if_value": null,
             "replace_with": "true"
           },
