@@ -30,6 +30,16 @@ pack_host_ok() {
 # A path inside the server: relative, no .., no backslashes.
 # Never the installer's own folders (.hostzen holds this install's working files).
 pack_path_ok() { [[ -n "$1" && "$1" != /* && "$1" != *\\* && "/$1/" != */../* && "/$1/" != */./* && "${1%%/*}" != .hostzen* ]]; }
+# Where a file would really be written: links already in the server folder can't send it
+# elsewhere, or into the installer's own folders.
+pack_dest_ok() {
+  [ ! -L "$1" ] || return 1
+  case "$(realpath -m "$(dirname "$1")")/" in
+    "$SERVER"/.hostzen*) return 1 ;;
+    "$SERVER"/*) return 0 ;;
+  esac
+  return 1
+}
 
 # One download, checked against its hash when the pack gives one ("-" when it doesn't: bash
 # merges empty tab-separated fields). Prints "ok|fail <TAB> path".
@@ -40,6 +50,10 @@ pack_fetch_one() {
   [ "$sha1" = - ] && sha1=''
   # Some mod files have spaces in their names.
   url=${url// /%20}
+  if ! pack_dest_ok "$path"; then
+    printf 'fail\t%s\n' "$path"
+    return
+  fi
   mkdir -p "$(dirname "$path")"
   if curl -fsSL --proto =https --proto-redir =https --max-redirs 5 --max-filesize "$PACK_MAX_FILE" \
     --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$path.part" "$url" &&
@@ -52,8 +66,8 @@ pack_fetch_one() {
     printf 'fail\t%s\n' "$path"
   fi
 }
-export -f pack_fetch_one
-export UA PACK_MAX_FILE
+export -f pack_fetch_one pack_dest_ok
+export UA PACK_MAX_FILE SERVER
 
 # Downloads a list (path, url, sha512, sha1 per line) a few at a time into $2's results, as $3–$4%.
 pack_fetch_all() {
@@ -87,7 +101,7 @@ pack_copy() {
   case "$(realpath -m "$src")/" in "$(realpath -m "$WORK/pack")"/*) ;; *) return 0 ;; esac
   (cd "$src" && find . -type f) | while IFS= read -r f; do
     f=${f#./}
-    pack_path_ok "$f" || continue
+    pack_path_ok "$f" && pack_dest_ok "$f" || continue
     mkdir -p "$(dirname "$f")"
     # Removing the pack later takes only what it brought: not files it overwrote, and nothing at
     # the top level (server.properties and the like stay the server's own).
@@ -136,10 +150,11 @@ pack_prepare() {
     pack_host_ok "$url" "$PACK_MAIN_HOSTS" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
     step 2 "Downloading $pack_name"
     fetch --max-filesize "$PACK_MAX_ZIP" -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
-    # The hash the site lists for the file, when the panel passed one on.
+    # The hash the site lists for the file: the panel always passes one on.
     local sha512 sha1
     sha512=$(jq -r '.sha512 // empty' "$pack")
     sha1=$(jq -r '.sha1 // empty' "$pack")
+    [ -n "$sha512$sha1" ] || fail "the site didn't say what $pack_name's download should be, so it can't be checked." "Try again in a few minutes."
     { [ -z "$sha512" ] || [ "$(sha512sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha512" ]; } &&
       { [ -z "$sha1" ] || [ "$(sha1sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha1" ]; } ||
       fail "$pack_name's download didn't match the file on the site." "Try again in a few minutes."
