@@ -33,7 +33,7 @@ trap 'fail "unexpected error (line $LINENO: $BASH_COMMAND)."' ERR
 WORK=$SERVER/.hostzen/install
 trap 'rm -rf "$WORK"' EXIT
 
-fetch() { curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -A "$UA" "$@"; }
+fetch() { curl -fsSL --proto =https --proto-redir =https --max-redirs 5 --retry 3 --retry-delay 5 --connect-timeout 20 -A "$UA" "$@"; }
 api() { fetch "$API/$1" || fail "couldn't reach the Minecraft version list (mcjars.app)." "It may be down. Try again in a few minutes."; }
 
 printf '\n  %s%sHOSTZEN%s  Minecraft: Java Edition install\n' "$B" "$A" "$R"

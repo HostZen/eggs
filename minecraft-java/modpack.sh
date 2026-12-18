@@ -12,6 +12,9 @@ PACK_MAIN_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net "
 # Download and unpacked size limits for the pack archive, in bytes.
 PACK_MAX_ZIP=$((4 * 1024 * 1024 * 1024))
 PACK_MAX_UNPACKED=$((16 * 1024 * 1024 * 1024))
+# One pack file, and the server folder in MiB (from the request; 0 for no limit).
+PACK_MAX_FILE=$((1024 * 1024 * 1024))
+PACK_DISK_MB=0
 PACK_PARALLEL=6
 # What the download count is of: an FTB list is mostly small settings files.
 pack_what=mods
@@ -38,7 +41,8 @@ pack_fetch_one() {
   # Some mod files have spaces in their names.
   url=${url// /%20}
   mkdir -p "$(dirname "$path")"
-  if curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$path.part" "$url" &&
+  if curl -fsSL --proto =https --proto-redir =https --max-redirs 5 --max-filesize "$PACK_MAX_FILE" \
+    --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$path.part" "$url" &&
     { [ -z "$sha512" ] || [ "$(sha512sum "$path.part" | cut -d' ' -f1)" = "$sha512" ]; } &&
     { [ -z "$sha1" ] || [ "$(sha1sum "$path.part" | cut -d' ' -f1)" = "$sha1" ]; }; then
     mv -f "$path.part" "$path"
@@ -49,7 +53,7 @@ pack_fetch_one() {
   fi
 }
 export -f pack_fetch_one
-export UA
+export UA PACK_MAX_FILE
 
 # Downloads a list (path, url, sha512, sha1 per line) a few at a time into $2's results, as $3–$4%.
 pack_fetch_all() {
@@ -59,10 +63,16 @@ pack_fetch_all() {
   [ "$total" -gt 0 ] || return 0
   xargs -d '\n' -n 1 -P "$PACK_PARALLEL" bash -c 'pack_fetch_one "$1"' _ <"$list" >>"$out" &
   pid=$!
+  local ticks=0
   while kill -0 "$pid" 2>/dev/null; do
     count=$(wc -l <"$out")
     progress $((from + (to - from) * count / total)) "Downloading $pack_what ($count of $total)"
     sleep 1
+    ticks=$((ticks + 1))
+    if ((PACK_DISK_MB > 0 && ticks % 5 == 0)) && (($(du -sm "$SERVER" | cut -f1) > PACK_DISK_MB)); then
+      kill "$pid" 2>/dev/null
+      fail "$pack_name needs more disk space than this server has." "Remove some files or ask us about a bigger plan."
+    fi
   done
   wait "$pid" || true
   # The final count, held a moment so the panel (which checks twice a second) shows it.
@@ -108,6 +118,11 @@ pack_prepare() {
     pack=''
     return 0
   fi
+  PACK_DISK_MB=$(jq -r '.disk_mb // 0 | floor' "$pack" 2>/dev/null || echo 0)
+  [[ "$PACK_DISK_MB" =~ ^[0-9]+$ ]] || PACK_DISK_MB=0
+  if ((PACK_DISK_MB > 0 && PACK_DISK_MB * 1024 * 1024 < PACK_MAX_UNPACKED)); then
+    PACK_MAX_UNPACKED=$((PACK_DISK_MB * 1024 * 1024))
+  fi
   : >"$WORK/pack-added"
   : >"$WORK/pack-failed"
   : >"$WORK/pack-files"
@@ -130,7 +145,7 @@ pack_prepare() {
       fail "$pack_name's download didn't match the file on the site." "Try again in a few minutes."
     local unpacked
     unpacked=$(unzip -l "$WORK/pack.zip" 2>/dev/null | tail -1 | awk '{print $1}')
-    [[ "$unpacked" =~ ^[0-9]+$ ]] && [ "$unpacked" -le "$PACK_MAX_UNPACKED" ] || fail "$pack_name is too large to install." "Ask us to install it for you."
+    [[ "$unpacked" =~ ^[0-9]+$ ]] && [ "$unpacked" -le "$PACK_MAX_UNPACKED" ] || fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."
     unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null || fail "$pack_name's download is damaged." "Try again."
     rm -f "$WORK/pack.zip"
     # Links in the archive could point outside the pack.
