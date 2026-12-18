@@ -100,6 +100,14 @@ pack_prepare() {
     pack=''
     return 0
   fi
+  # And only a recent one: an old request written back can't install again.
+  local issued
+  issued=$(jq -r '.issued // 0 | floor' "$pack" 2>/dev/null || echo 0)
+  if ! [[ "$issued" =~ ^[0-9]+$ ]] || (($(date +%s) - issued > 86400)); then
+    info "Skipped a modpack request that's more than a day old. Install it again from the Content page."
+    pack=''
+    return 0
+  fi
   : >"$WORK/pack-added"
   : >"$WORK/pack-failed"
   : >"$WORK/pack-files"
