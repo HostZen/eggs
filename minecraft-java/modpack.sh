@@ -12,6 +12,7 @@ PACK_MAIN_HOSTS=" cdn.modrinth.com edge.forgecdn.net mediafilez.forgecdn.net "
 # Download and unpacked size limits for the pack archive, in bytes.
 PACK_MAX_ZIP=$((4 * 1024 * 1024 * 1024))
 PACK_MAX_UNPACKED=$((16 * 1024 * 1024 * 1024))
+PACK_MAX_ENTRIES=100000
 # One pack file, and the server folder in MiB (from the request; 0 for no limit).
 PACK_MAX_FILE=$((1024 * 1024 * 1024))
 PACK_DISK_MB=0
@@ -29,14 +30,18 @@ pack_host_ok() {
   host=${host%%/*}
   [[ "$1" == https://* && "$hosts" == *" $host "* ]]
 }
-# A path inside the server: relative, no .., no backslashes.
+# A path inside the server: relative, no .., no backslashes or control characters, and no part
+# starting with - (tools would read it as an option).
 # Never the installer's own folders (.hostzen holds this install's working files).
-pack_path_ok() { [[ -n "$1" && "$1" != /* && "$1" != *\\* && "/$1/" != */../* && "/$1/" != */./* && "${1%%/*}" != .hostzen* ]]; }
+pack_path_ok() {
+  [[ -n "$1" && "$1" != /* && "$1" != *\\* && "$1" != *[[:cntrl:]]* && "/$1" != */-* &&
+    "/$1/" != */../* && "/$1/" != */./* && "/$1/" != *//* && "${1%%/*}" != .hostzen* ]]
+}
 # Where a file would really be written: links already in the server folder can't send it
 # elsewhere, or into the installer's own folders.
 pack_dest_ok() {
   [ ! -L "$1" ] || return 1
-  case "$(realpath -m "$(dirname "$1")")/" in
+  case "$(realpath -m -- "$(dirname -- "$1")")/" in
     "$SERVER"/.hostzen*) return 1 ;;
     "$SERVER"/*) return 0 ;;
   esac
@@ -46,25 +51,28 @@ pack_dest_ok() {
 # One download, checked against its hash when the pack gives one ("-" when it doesn't: bash
 # merges empty tab-separated fields). Prints "ok|fail <TAB> path".
 pack_fetch_one() {
-  local path url sha512 sha1
+  local path url sha512 sha1 dir tmp
   IFS=$'\t' read -r path url sha512 sha1 <<<"$1"
   [ "$sha512" = - ] && sha512=''
   [ "$sha1" = - ] && sha1=''
   # Some mod files have spaces in their names.
   url=${url// /%20}
-  if ! pack_dest_ok "$path"; then
+  dir=$(dirname -- "$path")
+  # Each download gets its own new temporary file, so a link planted in its place or another
+  # download of the same path can't be written through.
+  if ! pack_dest_ok "$path" || ! mkdir -p -- "$dir" || ! tmp=$(mktemp -p "$dir" .hz-pack.XXXXXX) ||
+    [ -L "$tmp" ]; then
     printf 'fail\t%s\n' "$path"
     return
   fi
-  mkdir -p "$(dirname "$path")"
   if curl -fsSL --proto =https --proto-redir =https --max-redirs 5 --max-filesize "$PACK_MAX_FILE" \
-    --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$path.part" "$url" &&
-    { [ -z "$sha512" ] || [ "$(sha512sum "$path.part" | cut -d' ' -f1)" = "$sha512" ]; } &&
-    { [ -z "$sha1" ] || [ "$(sha1sum "$path.part" | cut -d' ' -f1)" = "$sha1" ]; }; then
-    mv -f "$path.part" "$path"
+    --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$tmp" "$url" &&
+    { [ -z "$sha512" ] || [ "$(sha512sum -- "$tmp" | cut -d' ' -f1)" = "$sha512" ]; } &&
+    { [ -z "$sha1" ] || [ "$(sha1sum -- "$tmp" | cut -d' ' -f1)" = "$sha1" ]; } &&
+    mv -fT -- "$tmp" "$path"; then
     printf 'ok\t%s\n' "$path"
   else
-    rm -f "$path.part"
+    rm -f -- "$tmp"
     printf 'fail\t%s\n' "$path"
   fi
 }
@@ -85,9 +93,9 @@ pack_fetch_all() {
     progress $((from + (to - from) * count / total)) "Downloading $pack_what ($count of $total)"
     sleep 1
     ticks=$((ticks + 1))
-    if ((PACK_DISK_MB > 0 && ticks % 5 == 0)) && (($(du -sm "$SERVER" | cut -f1) > PACK_DISK_MB)); then
+    if ((ticks % 5 == 0)) && (($(pack_free_bytes) <= 0)); then
       kill "$pid" 2>/dev/null
-      fail "$pack_name needs more disk space than this server has." "Remove some files or ask us about a bigger plan."
+      pack_no_room
     fi
   done
   wait "$pid" || true
@@ -96,22 +104,43 @@ pack_fetch_all() {
   sleep 1
 }
 
-# Copies a folder's files into the server, replacing what's there, and records the ones it adds.
+# Moves a folder's files into the server (the same disk, so no second copy), replacing what's
+# there, and records the ones it adds.
 pack_copy() {
-  local src=$1
+  local src=$1 f created
   [ -d "$src" ] && [ ! -L "$src" ] || return 0
-  case "$(realpath -m "$src")/" in "$(realpath -m "$WORK/pack")"/*) ;; *) return 0 ;; esac
-  (cd "$src" && find . -type f) | while IFS= read -r f; do
+  case "$(realpath -m -- "$src")/" in "$(realpath -m -- "$WORK/pack")"/*) ;; *) return 0 ;; esac
+  while IFS= read -r -d '' f; do
     f=${f#./}
     pack_path_ok "$f" && pack_dest_ok "$f" || continue
-    mkdir -p "$(dirname "$f")"
     # Removing the pack later takes only what it brought: not files it overwrote, and nothing at
     # the top level (server.properties and the like stay the server's own).
-    local created=1
+    created=1
     [ -e "$f" ] && created=0
-    cp -f "$src/$f" "$f"
+    if [ -d "$f" ] || ! mkdir -p -- "$(dirname -- "$f")" || ! mv -fT -- "$src/$f" "$f"; then
+      printf '%s\n' "$f" >>"$WORK/pack-failed"
+      continue
+    fi
     if [ "$created" = 1 ] && [[ "$f" == */* ]]; then printf '%s\n' "$f" >>"$WORK/pack-added"; fi
-  done
+  done < <(cd "$src" && find . -type f -print0)
+}
+
+# Bytes the pack may still use: what's left of the plan's disk, or of the node's disk if that's
+# less. Never below 0.
+pack_free_bytes() {
+  local free used
+  free=$(df -Pk -- "$SERVER" 2>/dev/null | awk 'NR == 2 { print $4 * 1024 }')
+  [[ "$free" =~ ^[0-9]+$ ]] || free=$((1 << 62))
+  if ((PACK_DISK_MB > 0)); then
+    used=$(du -sk -- "$SERVER" 2>/dev/null | cut -f1)
+    [[ "$used" =~ ^[0-9]+$ ]] || used=0
+    ((PACK_DISK_MB * 1024 * 1024 - used * 1024 < free)) && free=$((PACK_DISK_MB * 1024 * 1024 - used * 1024))
+  fi
+  echo $((free > 0 ? free : 0))
+}
+
+pack_no_room() {
+  fail "$pack_name needs more disk space than this server has." "Remove some files or ask us about a bigger plan."
 }
 
 # Before the software is looked up: download and unpack the pack, and find its loader version.
@@ -136,9 +165,6 @@ pack_prepare() {
   fi
   PACK_DISK_MB=$(jq -r '.disk_mb // 0 | floor' "$pack" 2>/dev/null || echo 0)
   [[ "$PACK_DISK_MB" =~ ^[0-9]+$ ]] || PACK_DISK_MB=0
-  if ((PACK_DISK_MB > 0 && PACK_DISK_MB * 1024 * 1024 < PACK_MAX_UNPACKED)); then
-    PACK_MAX_UNPACKED=$((PACK_DISK_MB * 1024 * 1024))
-  fi
   : >"$WORK/pack-added"
   : >"$WORK/pack-failed"
   : >"$WORK/pack-files"
@@ -151,7 +177,15 @@ pack_prepare() {
   if [ "$format" != ftb ]; then
     pack_host_ok "$url" "$PACK_MAIN_HOSTS" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
     step 2 "Downloading $pack_name"
-    fetch --max-filesize "$PACK_MAX_ZIP" -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
+    local most free
+    free=$(pack_free_bytes)
+    most=$((free < PACK_MAX_ZIP ? free : PACK_MAX_ZIP))
+    ((most > 0)) || pack_no_room
+    fetch --max-filesize "$most" -o "$WORK/pack.zip" "$url" || {
+      # 63: bigger than allowed.
+      [ $? = 63 ] && { ((most < PACK_MAX_ZIP)) && pack_no_room; fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."; }
+      fail "downloading $pack_name failed." "Try again in a few minutes."
+    }
     # The hash the site lists for the file: the panel always passes one on.
     local sha512 sha1
     sha512=$(jq -r '.sha512 // empty' "$pack")
@@ -160,9 +194,11 @@ pack_prepare() {
     { [ -z "$sha512" ] || [ "$(sha512sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha512" ]; } &&
       { [ -z "$sha1" ] || [ "$(sha1sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha1" ]; } ||
       fail "$pack_name's download didn't match the file on the site." "Try again in a few minutes."
-    local unpacked
-    unpacked=$(unzip -l "$WORK/pack.zip" 2>/dev/null | tail -1 | awk '{print $1}')
-    [[ "$unpacked" =~ ^[0-9]+$ ]] && [ "$unpacked" -le "$PACK_MAX_UNPACKED" ] || fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."
+    local unpacked entries
+    read -r unpacked entries < <(unzip -l "$WORK/pack.zip" 2>/dev/null | tail -1 | awk '{print $1, $2}') || true
+    [[ "$unpacked" =~ ^[0-9]+$ && "$entries" =~ ^[0-9]+$ ]] || fail "$pack_name's download is damaged." "Try again."
+    ((entries <= PACK_MAX_ENTRIES)) && ((unpacked <= PACK_MAX_UNPACKED)) || fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."
+    ((unpacked <= $(pack_free_bytes))) || pack_no_room
     unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null || fail "$pack_name's download is damaged." "Try again."
     rm -f "$WORK/pack.zip"
     # Links in the archive could point outside the pack.
@@ -194,7 +230,10 @@ pack_prepare() {
     *) fail "$pack_name is in a format we can't install." "Install it again from the Content page." ;;
   esac
 
-  # Anything outside the server or from another site is skipped and reported.
+  # Anything outside the server or from another site is skipped and reported, and a path listed
+  # twice is downloaded once.
+  awk -F'\t' '!seen[$1]++' "$WORK/pack-wanted" >"$WORK/pack-wanted.unique"
+  mv -f -- "$WORK/pack-wanted.unique" "$WORK/pack-wanted"
   while IFS=$'\t' read -r path file_url sha512 sha1; do
     if pack_path_ok "$path" && pack_host_ok "$file_url"; then
       printf '%s\t%s\t%s\t%s\n' "$path" "$file_url" "$sha512" "$sha1" >>"$WORK/pack-files"
