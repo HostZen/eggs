@@ -21,6 +21,8 @@ pack_what=mods
 pack=''
 pack_name=''
 pack_loader=''
+# Set once the pack's files start going into the server.
+pack_changed=0
 
 pack_host_ok() {
   local host=${1#https://} hosts=${2:-$PACK_HOSTS}
@@ -208,6 +210,7 @@ pack_install() {
   [ -n "$pack" ] || return 0
   local format
   format=$(jq -r .format "$pack")
+  pack_changed=1
 
   step 10 "Downloading $pack_what (0 of $(wc -l <"$WORK/pack-files"))"
   pack_fetch_all "$WORK/pack-files" "$WORK/fetched-1" 10 60
@@ -259,4 +262,19 @@ pack_finish() {
     info "Couldn't add $failed file(s):"
     sed 's/^/    /' "$WORK/pack-failed.sorted" | head -50
   fi
+}
+
+# On a failure: what the pack had added so far, and why it stopped, so the extension keeps track
+# of those files.
+pack_failed() {
+  [ -n "$pack" ] || return 0
+  local added=$WORK/pack-added.partial
+  {
+    cat "$WORK/pack-added" 2>/dev/null
+    cat "$WORK"/fetched-* 2>/dev/null | awk -F'\t' '$1 == "ok" { print $2 }'
+  } >"$added" || true
+  mkdir -p "${PACK_RESULT%/*}"
+  jq -n --rawfile added "$added" --arg error "$1" \
+    '{files: ($added | split("\n") | map(select(. != "")) | unique), failed: [], error: $error}' \
+    >"$PACK_RESULT"
 }

@@ -22,10 +22,16 @@ step() {
 info() { printf '  %s%s%s\n' "$D" "$*" "$R"; }
 ok() { printf '  %s✔%s %s\n' "$G" "$R" "$*"; }
 fail() {
+  trap - ERR
   [ -n "${INSTALL_STATUS_FILE:-}" ] && printf '%s\n' "${1^} ${2:-}" >"$INSTALL_STATUS_FILE"
   printf '\n%s✖ Install failed:%s %s\n' "$X$B" "$R" "$1" >&2
   [ -n "${2:-}" ] && printf '  %s\n' "$2" >&2
-  printf '  %sThe server was left as it was. Fix the above and reinstall to try again.%s\n\n' "$D" "$R" >&2
+  [ -n "${pack:-}" ] && { pack_failed "${1^}" || true; }
+  if [ "${pack_changed:-0}" = 1 ]; then
+    printf '  %sSome of the modpack'"'"'s files were already added. The panel keeps track of them, so removing the modpack on the Content page takes them away again.%s\n\n' "$D" "$R" >&2
+  else
+    printf '  %sThe server was left as it was. Fix the above and reinstall to try again.%s\n\n' "$D" "$R" >&2
+  fi
   exit 1
 }
 trap 'fail "unexpected error (line $LINENO: $BASH_COMMAND)."' ERR
