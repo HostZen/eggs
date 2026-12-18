@@ -108,6 +108,13 @@ pack_prepare() {
     pack_host_ok "$url" "$PACK_MAIN_HOSTS" || fail "$pack_name isn't from a site we know." "Install it again from the Content page."
     step 2 "Downloading $pack_name"
     fetch --max-filesize "$PACK_MAX_ZIP" -o "$WORK/pack.zip" "$url" || fail "downloading $pack_name failed." "Try again in a few minutes."
+    # The hash the site lists for the file, when the panel passed one on.
+    local sha512 sha1
+    sha512=$(jq -r '.sha512 // empty' "$pack")
+    sha1=$(jq -r '.sha1 // empty' "$pack")
+    { [ -z "$sha512" ] || [ "$(sha512sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha512" ]; } &&
+      { [ -z "$sha1" ] || [ "$(sha1sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha1" ]; } ||
+      fail "$pack_name's download didn't match the file on the site." "Try again in a few minutes."
     local unpacked
     unpacked=$(unzip -l "$WORK/pack.zip" 2>/dev/null | tail -1 | awk '{print $1}')
     [[ "$unpacked" =~ ^[0-9]+$ ]] && [ "$unpacked" -le "$PACK_MAX_UNPACKED" ] || fail "$pack_name is too large to install." "Ask us to install it for you."
