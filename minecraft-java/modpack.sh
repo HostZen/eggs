@@ -69,7 +69,7 @@ pack_fetch_all() {
   sleep 1
 }
 
-# Copies a folder's files into the server, replacing what's there, and records each one.
+# Copies a folder's files into the server, replacing what's there, and records the ones it adds.
 pack_copy() {
   local src=$1
   [ -d "$src" ] && [ ! -L "$src" ] || return 0
@@ -78,8 +78,12 @@ pack_copy() {
     f=${f#./}
     pack_path_ok "$f" || continue
     mkdir -p "$(dirname "$f")"
+    # Removing the pack later takes only what it brought: not files it overwrote, and nothing at
+    # the top level (server.properties and the like stay the server's own).
+    local created=1
+    [ -e "$f" ] && created=0
     cp -f "$src/$f" "$f"
-    printf '%s\n' "$f" >>"$WORK/pack-added"
+    if [ "$created" = 1 ] && [[ "$f" == */* ]]; then printf '%s\n' "$f" >>"$WORK/pack-added"; fi
   done
 }
 
