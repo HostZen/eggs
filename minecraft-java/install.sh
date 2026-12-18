@@ -83,14 +83,18 @@ label="$name $key ($(jq -r .name "$WORK/build.json"))"
 { [ "$(jq -r .name "$WORK/build.json")" = "$key" ] || [ "$type" = VANILLA ]; } && label="$name $key"
 ok "$label${java:+, Java $java}"
 
+# Kept in memory from here: a modpack writes into the server folder, which holds $WORK.
+build=$(jq -c . "$WORK/build.json")
+
 pack_install
 
 # mcjars' steps (download, unzip, remove) run in a staging folder; only the result is copied in.
 step "$(at 15)" "Downloading $label"
 stage=$WORK/stage
+rm -rf "$stage"
 mkdir -p "$stage"
 remove_libraries=0
-groups=$(jq '.installation | length' "$WORK/build.json")
+groups=$(jq '.installation | length' <<<"$build")
 for ((g = 0; g < groups; g++)); do
   while IFS= read -r s; do
     case $(jq -r .type <<<"$s") in
@@ -99,6 +103,7 @@ for ((g = 0; g < groups; g++)); do
         url=$(jq -r .url <<<"$s")
         size=$(jq -r '.size // empty' <<<"$s")
         [[ "$file" != /* && "$file" != *..* ]] || fail "the build has an unexpected file name: $file"
+        [[ "$url" =~ ^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/|$) ]] || fail "the build downloads from an unexpected address: $url"
         info "$file ($(numfmt --to=iec "${size:-0}" 2>/dev/null || echo "${size:-?} bytes"))"
         mkdir -p "$(dirname "$stage/$file")"
         fetch -o "$stage/$file" "$url" || fail "downloading $file failed." "Try again in a few minutes."
@@ -120,7 +125,7 @@ for ((g = 0; g < groups; g++)); do
         fi
         ;;
     esac
-  done < <(jq -c --argjson g "$g" '.installation[$g][]' "$WORK/build.json")
+  done < <(jq -c --argjson g "$g" '.installation[$g][]' <<<"$build")
   progress "$(at $((15 + 60 * (g + 1) / groups)))" "Downloading $label"
 done
 [ -f "$stage/server.jar" ] || fail "the build has no server.jar." "Pick another build on the Version page."
@@ -162,8 +167,8 @@ case $type in
 esac
 
 mkdir -p .hostzen
-jq -n --arg type "$type" --arg version "$key" --argjson build "$(jq .id "$WORK/build.json")" \
-  --arg name "$(jq -r .name "$WORK/build.json")" --arg label "$label" --arg java "$java" \
+jq -n --arg type "$type" --arg version "$key" --argjson build "$(jq .id <<<"$build")" \
+  --arg name "$(jq -r .name <<<"$build")" --arg label "$label" --arg java "$java" \
   --arg installed "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{type: $type, version: $version, build: $build, name: $name, label: $label, java: ($java | tonumber? // null), installed: $installed}' \
   >.hostzen/build.json

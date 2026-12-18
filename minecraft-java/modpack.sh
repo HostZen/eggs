@@ -25,7 +25,8 @@ pack_host_ok() {
   [[ "$1" == https://* && "$hosts" == *" $host "* ]]
 }
 # A path inside the server: relative, no .., no backslashes.
-pack_path_ok() { [[ -n "$1" && "$1" != /* && "$1" != *\\* && "/$1/" != */../* && "/$1/" != */./* ]]; }
+# Never the installer's own folders (.hostzen holds this install's working files).
+pack_path_ok() { [[ -n "$1" && "$1" != /* && "$1" != *\\* && "/$1/" != */../* && "/$1/" != */./* && "${1%%/*}" != .hostzen* ]]; }
 
 # One download, checked against its hash when the pack gives one ("-" when it doesn't: bash
 # merges empty tab-separated fields). Prints "ok|fail <TAB> path".
