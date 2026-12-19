@@ -149,6 +149,25 @@ pack_watch() {
   wait "$pid"
 }
 
+# Unpacks archive $1 into folder $2, failing the install when it's damaged, too large or
+# outgrows the server's room. No links are left in $2.
+pack_unzip() {
+  local zip=$1 dest=$2 unpacked entries
+  read -r unpacked entries < <(unzip -l "$zip" 2>/dev/null | tail -1 | awk '{print $1, $2}') || true
+  [[ "$unpacked" =~ ^[0-9]+$ && "$entries" =~ ^[0-9]+$ ]] || fail "$pack_name's download is damaged." "Try again."
+  ((entries <= PACK_MAX_ENTRIES)) && ((unpacked <= PACK_MAX_UNPACKED)) || fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."
+  ((unpacked <= $(pack_free_bytes))) || pack_no_room
+  # The sizes above are what the archive says; it's watched as it unpacks in case it lies.
+  unzip -q -o "$zip" -d "$dest" >/dev/null &
+  pack_watch $! 1 || fail "$pack_name's download is damaged." "Try again."
+  # Links in the archive could point outside the pack.
+  find "$dest" -type l -delete
+  # busybox unzip writes past a size the archive understates, and still succeeds.
+  local actual
+  actual=$(find "$dest" -type f -print0 | xargs -0r stat -c %s | awk '{ s += $1 } END { print s + 0 }')
+  ((actual <= unpacked)) || fail "$pack_name's download is damaged." "Try again."
+}
+
 pack_no_room() {
   fail "$pack_name needs more disk space than this server has." "Remove some files or ask us about a bigger plan."
 }
@@ -204,17 +223,8 @@ pack_prepare() {
     { [ -z "$sha512" ] || [ "$(sha512sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha512" ]; } &&
       { [ -z "$sha1" ] || [ "$(sha1sum "$WORK/pack.zip" | cut -d' ' -f1)" = "$sha1" ]; } ||
       fail "$pack_name's download didn't match the file on the site." "Try again in a few minutes."
-    local unpacked entries
-    read -r unpacked entries < <(unzip -l "$WORK/pack.zip" 2>/dev/null | tail -1 | awk '{print $1, $2}') || true
-    [[ "$unpacked" =~ ^[0-9]+$ && "$entries" =~ ^[0-9]+$ ]] || fail "$pack_name's download is damaged." "Try again."
-    ((entries <= PACK_MAX_ENTRIES)) && ((unpacked <= PACK_MAX_UNPACKED)) || fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."
-    ((unpacked <= $(pack_free_bytes))) || pack_no_room
-    # The sizes above are what the archive says; it's watched as it unpacks in case it lies.
-    unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null &
-    pack_watch $! 1 || fail "$pack_name's download is damaged." "Try again."
+    pack_unzip "$WORK/pack.zip" "$WORK/pack"
     rm -f "$WORK/pack.zip"
-    # Links in the archive could point outside the pack.
-    find "$WORK/pack" -type l -delete
   fi
 
   case $format in
