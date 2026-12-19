@@ -35,6 +35,8 @@ fail() {
   exit 1
 }
 trap 'fail "unexpected error (line $LINENO: $BASH_COMMAND)."' ERR
+# Wings reads only this file, not the exit code: an install killed partway must not count as done.
+[ -n "${INSTALL_STATUS_FILE:-}" ] && echo 'The install stopped before it finished. Reinstall to try again.' >"$INSTALL_STATUS_FILE"
 # Staged on the server's disk: the installer's /tmp is a small tmpfs, too small for modded builds.
 WORK=$SERVER/.hostzen/install
 trap 'rm -rf "$WORK"' EXIT

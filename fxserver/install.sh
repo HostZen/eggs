@@ -30,6 +30,8 @@ fail() {
   exit 1
 }
 trap 'fail "unexpected error (line $LINENO: $BASH_COMMAND)."' ERR
+# Wings reads only this file, not the exit code: an install killed partway must not count as done.
+[ -n "${INSTALL_STATUS_FILE:-}" ] && echo 'The install stopped before it finished. Reinstall to try again.' >"$INSTALL_STATUS_FILE"
 trap 'rm -rf "$WORK" "$SERVER/.alpine-staging" "$SERVER/alpine.new" "$SERVER/alpine.old"' EXIT
 
 fetch() { curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -A "$UA" "$@"; }
