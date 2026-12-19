@@ -66,6 +66,10 @@ if [[ "$build_id" =~ ^[0-9]+$ ]]; then
   [ -s "$WORK/build.json" ] || fail "build $build_id wasn't found." "Pick a version on the Version page."
   [ "$(jq -r .type "$WORK/build.json")" = "$type" ] ||
     fail "build $build_id is a $(jq -r .type "$WORK/build.json") build, not $type." "Pick a version on the Version page."
+  # A build can't install another version than the one set (an admin may have locked it).
+  built_for=$(jq -r '.versionId // .projectVersionId // empty' "$WORK/build.json")
+  [ "$version" = latest ] || [ -z "$version" ] || [ "$built_for" = "$version" ] ||
+    fail "build $build_id is for $built_for, not $version." "Pick a version on the Version page."
 else
   if [ "$version" = "latest" ] || [ -z "$version" ]; then
     # The newest stable release: mcjars lists versions oldest first.
