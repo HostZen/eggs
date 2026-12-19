@@ -66,7 +66,7 @@ pack_fetch_one() {
     return
   fi
   if curl -gfsSL --proto =https --proto-redir =https --max-redirs 5 --max-filesize "$PACK_MAX_FILE" \
-    --retry 3 --retry-delay 3 --connect-timeout 20 -A "$UA" -o "$tmp" "$url" &&
+    --retry 3 --retry-delay 3 --connect-timeout 20 --speed-limit 1024 --speed-time 60 -A "$UA" -o "$tmp" "$url" &&
     { [ -z "$sha512" ] || [ "$(sha512sum -- "$tmp" | cut -d' ' -f1)" = "$sha512" ]; } &&
     { [ -z "$sha1" ] || [ "$(sha1sum -- "$tmp" | cut -d' ' -f1)" = "$sha1" ]; } &&
     mv -fT -- "$tmp" "$path"; then
