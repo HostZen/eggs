@@ -87,18 +87,11 @@ pack_fetch_all() {
   [ "$total" -gt 0 ] || return 0
   xargs -d '\n' -n 1 -P "$PACK_PARALLEL" bash -c 'pack_fetch_one "$1"' _ <"$list" >>"$out" &
   pid=$!
-  local ticks=0
-  while kill -0 "$pid" 2>/dev/null; do
+  pack_fetch_tick() {
     count=$(wc -l <"$out")
     progress $((from + (to - from) * count / total)) "Downloading $pack_what ($count of $total)"
-    sleep 1
-    ticks=$((ticks + 1))
-    if ((ticks % 5 == 0)) && (($(pack_free_bytes) <= 0)); then
-      kill "$pid" 2>/dev/null
-      pack_no_room
-    fi
-  done
-  wait "$pid" || true
+  }
+  pack_watch "$pid" 5 pack_fetch_tick || true
   # The final count, held a moment so the panel (which checks twice a second) shows it.
   progress "$to" "Downloading $pack_what ($(wc -l <"$out") of $total)"
   sleep 1
@@ -137,6 +130,23 @@ pack_free_bytes() {
     ((PACK_DISK_MB * 1024 * 1024 - used * 1024 < free)) && free=$((PACK_DISK_MB * 1024 * 1024 - used * 1024))
   fi
   echo $((free > 0 ? free : 0))
+}
+
+# Waits for background job $1, checking free space every $2 seconds and running $3 (if given)
+# every second. Out of room, it's killed and the install fails. Returns the job's status.
+pack_watch() {
+  local pid=$1 every=$2 tick=${3:-} ticks=0
+  while kill -0 "$pid" 2>/dev/null; do
+    [ -z "$tick" ] || "$tick"
+    sleep 1
+    ticks=$((ticks + 1))
+    if ((ticks % every == 0)) && (($(pack_free_bytes) <= 0)); then
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      pack_no_room
+    fi
+  done
+  wait "$pid"
 }
 
 pack_no_room() {
@@ -199,7 +209,9 @@ pack_prepare() {
     [[ "$unpacked" =~ ^[0-9]+$ && "$entries" =~ ^[0-9]+$ ]] || fail "$pack_name's download is damaged." "Try again."
     ((entries <= PACK_MAX_ENTRIES)) && ((unpacked <= PACK_MAX_UNPACKED)) || fail "$pack_name is too large to install on this server." "Ask us about a bigger plan, or to install it for you."
     ((unpacked <= $(pack_free_bytes))) || pack_no_room
-    unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null || fail "$pack_name's download is damaged." "Try again."
+    # The sizes above are what the archive says; it's watched as it unpacks in case it lies.
+    unzip -q -o "$WORK/pack.zip" -d "$WORK/pack" >/dev/null &
+    pack_watch $! 1 || fail "$pack_name's download is damaged." "Try again."
     rm -f "$WORK/pack.zip"
     # Links in the archive could point outside the pack.
     find "$WORK/pack" -type l -delete
