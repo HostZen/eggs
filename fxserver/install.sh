@@ -32,7 +32,14 @@ fail() {
 trap 'fail "unexpected error (line $LINENO: $BASH_COMMAND)."' ERR
 # Wings reads only this file, not the exit code: an install killed partway must not count as done.
 [ -n "${INSTALL_STATUS_FILE:-}" ] && echo 'The install stopped before it finished. Reinstall to try again.' >"$INSTALL_STATUS_FILE"
-trap 'rm -rf "$WORK" "$SERVER/.alpine-staging" "$SERVER/alpine.new" "$SERVER/alpine.old"' EXIT
+# Killed mid-swap: put the old build back rather than leave none.
+cleanup() {
+  rm -rf "$WORK" "$SERVER/.alpine-staging" "$SERVER/alpine.new"
+  if [ -d "$SERVER/alpine.old" ]; then
+    if [ -d "$SERVER/alpine" ]; then rm -rf "$SERVER/alpine.old"; else mv "$SERVER/alpine.old" "$SERVER/alpine"; fi
+  fi
+}
+trap cleanup EXIT
 
 fetch() { curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -A "$UA" "$@"; }
 
@@ -73,6 +80,16 @@ tar -tJf "$WORK/fx.tar.xz" alpine/opt/cfx-server/FXServer >/dev/null 2>&1 ||
 ok "Archive checked."
 progress 70 "Checked"
 
+txadmin="${TXADMIN_ENABLE:-1}"
+resources=0
+if [ "${CFX_DEFAULT_RESOURCES:-0}" = "1" ] || { [ ! -d resources ] && [ "$txadmin" != "1" ]; }; then
+  resources=1
+  # Downloaded before the build is swapped, so a failure here leaves the server as it was.
+  info "Downloading CFX's default resources."
+  git clone -q --depth 1 "$DEFAULT_RESOURCES" "$WORK/cfx-server-data" ||
+    fail "couldn't download CFX's default resources." "GitHub may be down. Try again, or reinstall without them."
+fi
+
 step 80 "Installing"
 # Unpack beside the live build, then swap, so a failure leaves the old build in place.
 rm -rf .alpine-staging alpine.new alpine.old
@@ -87,11 +104,8 @@ mv alpine.new alpine
 rm -rf alpine.old run.sh
 ok "FXServer ${build:-} installed in alpine/."
 
-txadmin="${TXADMIN_ENABLE:-1}"
-if [ "${CFX_DEFAULT_RESOURCES:-0}" = "1" ] || { [ ! -d resources ] && [ "$txadmin" != "1" ]; }; then
+if [ "$resources" = 1 ]; then
   step 90 "Default resources"
-  git clone -q --depth 1 "$DEFAULT_RESOURCES" "$WORK/cfx-server-data" ||
-    fail "couldn't download CFX's default resources." "GitHub may be down. Try again, or reinstall without them."
   mkdir -p resources
   cp -a "$WORK/cfx-server-data/resources/." resources/
   ok "CFX's default resources copied into resources/."
