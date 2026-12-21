@@ -83,6 +83,7 @@ else
   fetch "$API/v2/builds/$type/$version" >"$WORK/builds.json" 2>/dev/null ||
     jq --arg v "$version" '{builds: [.builds[$v].latest // empty]}' "$WORK/versions.json" >"$WORK/builds.json"
   # A modpack's own loader version when mcjars has it, else the newest stable build.
+  # shellcheck disable=SC2154 # pack_loader comes from modpack.sh, included above
   jq --arg loader "$pack_loader" '.builds | ((if $loader != "" then map(select(.projectVersionId == $loader or .name == $loader)) else [] end) | first)
     // (map(select(.experimental | not)) | first) // first // empty' "$WORK/builds.json" >"$WORK/build.json"
   [ -s "$WORK/build.json" ] || fail "$type has no builds for $version." "Pick a version on the Version page."
