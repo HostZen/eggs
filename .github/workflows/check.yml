@@ -2,6 +2,7 @@ name: Check
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -12,5 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: node scripts/check-layout.mjs
       - run: node scripts/build.mjs --check
-      - run: shellcheck -s bash */install.sh
+      - run: shellcheck -s bash */*/src/install.sh
+      - run: games/minecraft-java/src/tests/unpack.sh
